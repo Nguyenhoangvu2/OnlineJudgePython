@@ -1,0 +1,211 @@
+version: '3.8'
+
+services:
+  # ========== PostgreSQL Database ==========
+  postgres:
+    image: postgres:15-alpine
+    container_name: oj_postgres
+    environment:
+      POSTGRES_USER: ${DB_USER:-judge}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-judge123}
+      POSTGRES_DB: ${DB_NAME:-onlinejudge}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init_db.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - oj_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-judge}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ========== Redis Cache & Queue ==========
+  redis:
+    image: redis:7-alpine
+    container_name: oj_redis
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-}
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - oj_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ========== FastAPI Backend ==========
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.backend
+    container_name: oj_backend
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${DB_USER:-judge}:${DB_PASSWORD:-judge123}@postgres:5432/${DB_NAME:-onlinejudge}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/1
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:-}@redis:6379/2
+      DOCKER_HOST: unix:///var/run/docker.sock
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
+      DEBUG: ${DEBUG:-false}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+      - /var/run/docker.sock:/var/run/docker.sock
+      - docker_temp:/tmp/oj_sandbox
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - oj_network
+    restart: unless-stopped
+
+  # ========== Celery Worker (Judge) ==========
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.backend
+    container_name: oj_celery_worker
+    command: celery -A app.core.celery_app worker --loglevel=info --concurrency=4
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${DB_USER:-judge}:${DB_PASSWORD:-judge123}@postgres:5432/${DB_NAME:-onlinejudge}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/1
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:-}@redis:6379/2
+      DOCKER_HOST: unix:///var/run/docker.sock
+    volumes:
+      - ./backend:/app
+      - /var/run/docker.sock:/var/run/docker.sock
+      - docker_temp:/tmp/oj_sandbox
+    depends_on:
+      - postgres
+      - redis
+      - backend
+    networks:
+      - oj_network
+    restart: unless-stopped
+
+  # ========== Celery Beat (Scheduler) ==========
+  celery_beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.backend
+    container_name: oj_celery_beat
+    command: celery -A app.core.celery_app beat --loglevel=info
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${DB_USER:-judge}:${DB_PASSWORD:-judge123}@postgres:5432/${DB_NAME:-onlinejudge}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/1
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:-}@redis:6379/2
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - postgres
+      - redis
+      - backend
+    networks:
+      - oj_network
+    restart: unless-stopped
+
+  # ========== React Frontend ==========
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.frontend
+      args:
+        VITE_API_URL: ${API_URL:-http://localhost:8000}
+    container_name: oj_frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
+    networks:
+      - oj_network
+    restart: unless-stopped
+
+  # ========== Nginx Reverse Proxy (Optional) ==========
+  nginx:
+    image: nginx:alpine
+    container_name: oj_nginx
+    ports:
+      - "${NGINX_PORT:-80}:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - oj_network
+    restart: unless-stopped
+    profiles:
+      - with-nginx
+
+  # ========== PGAdmin (Optional - Database Management) ==========
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: oj_pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@oj.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
+    ports:
+      - "${PGADMIN_PORT:-5050}:80"
+    depends_on:
+      - postgres
+    networks:
+      - oj_network
+    profiles:
+      - monitoring
+
+  # ========== Prometheus (Optional - Monitoring) ==========
+  prometheus:
+    image: prom/prometheus
+    container_name: oj_prometheus
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    networks:
+      - oj_network
+    profiles:
+      - monitoring
+
+  # ========== Grafana (Optional - Visualization) ==========
+  grafana:
+    image: grafana/grafana
+    container_name: oj_grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - oj_network
+    profiles:
+      - monitoring
+
+networks:
+  oj_network:
+    driver: bridge
+    name: oj_network
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  docker_temp:
+    driver: local

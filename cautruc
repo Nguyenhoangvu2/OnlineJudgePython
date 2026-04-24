@@ -1,0 +1,83 @@
+TypeScript: Restart TS serverfrontend/
+├── public/
+│   └── index.html
+├── src/
+│   ├── api/                 # API calls
+│   │   ├── client.ts        # Axios instance
+│   │   ├── auth.ts          # Auth API
+│   │   ├── problems.ts      # Problems API
+│   │   ├── submissions.ts   # Submissions API
+│   │   └── plagiarism.ts    # Plagiarism API
+│   │
+│   ├── components/          # Reusable components
+│   │   ├── Layout/
+│   │   │   ├── Header.tsx
+│   │   │   ├── Sidebar.tsx
+│   │   │   └── Footer.tsx
+│   │   ├── CodeEditor/
+│   │   │   └── MonacoEditor.tsx
+│   │   ├── ProblemCard/
+│   │   │   └── ProblemCard.tsx
+│   │   └── Common/
+│   │       ├── Loading.tsx
+│   │       ├── Toast.tsx
+│   │       └── Modal.tsx
+│   │
+│   ├── pages/              # Pages
+│   │   ├── auth/
+│   │   │   ├── Login.tsx
+│   │   │   ├── Register.tsx
+│   │   │   └── ForgotPassword.tsx
+│   │   ├── problems/
+│   │   │   ├── ProblemList.tsx
+│   │   │   ├── ProblemDetail.tsx
+│   │   │   └── ProblemCreate.tsx
+│   │   ├── submissions/
+│   │   │   ├── SubmissionList.tsx
+│   │   │   └── SubmissionDetail.tsx
+│   │   ├── dashboard/
+│   │   │   ├── StudentDashboard.tsx
+│   │   │   ├── TeacherDashboard.tsx
+│   │   │   └── AdminDashboard.tsx
+│   │   ├── plagiarism/
+│   │   │   ├── PlagiarismReport.tsx
+│   │   │   └── PlagiarismComparison.tsx
+│   │   └── profile/
+│   │       └── Profile.tsx
+│   │
+│   ├── hooks/              # Custom hooks
+│   │   ├── useAuth.ts
+│   │   ├── useWebSocket.ts
+│   │   └── useLocalStorage.ts
+│   │
+│   ├── store/              # Zustand store
+│   │   ├── authStore.ts
+│   │   ├── problemStore.ts
+│   │   └── submissionStore.ts
+│   │
+│   ├── types/              # TypeScript types
+│   │   ├── user.ts
+│   │   ├── problem.ts
+│   │   └── submission.ts
+│   │
+│   ├── utils/              # Utilities
+│   │   ├── constants.ts
+│   │   ├── formatters.ts
+│   │   └── validators.ts
+│   │
+│   ├── styles/
+│   │   └── globals.css
+│   │
+│   ├── App.tsx
+│   ├── main.tsx
+│   └── vite-env.d.ts
+│
+├── .env
+├── .gitignore
+├── index.html
+├── package.json
+├── tailwind.config.js
+├── tsconfig.json
+├── tsconfig.node.json
+├── vite.config.ts
+└── README.md
